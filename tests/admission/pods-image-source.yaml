@@ -1,0 +1,171 @@
+# Fixtures for restrict-image-source. Each pod's comment says the expected result; kyverno-test.yaml is the source of truth.
+# PASS: our registry, pinned by digest
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-ours-by-digest
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: a tag can be moved to other content after review
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tag-instead-of-digest
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard:v1.2.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: what `kubectl run debug --image=nginx` creates
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kubectl-run-dockerhub
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: nginx
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: a digest doesn't make someone else's image ours
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dockerhub-by-digest
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: docker.io/library/nginx@sha256:9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: esmeabhaa, not esmeabha (typosquatted owner)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lookalike-owner
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabhaa/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: an owner that only starts with our name
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lookalike-prefix
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha-tools/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: the bad image hides in an init container
+apiVersion: v1
+kind: Pod
+metadata:
+  name: init-container-from-dockerhub
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  initContainers:
+    - name: setup
+      image: busybox@sha256:9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: `kubectl debug` adds an ephemeral container with any image
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ephemeral-debug-container
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+  ephemeralContainers:
+    - name: debugger
+      image: busybox:1.37
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# NOT CHECKED: kube-system is outside every policy's namespaceSelector
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-proxy-in-kube-system
+  namespace: kube-system
+spec:
+  containers:
+    - name: kube-proxy
+      image: registry.k8s.io/kube-proxy:v1.35.0

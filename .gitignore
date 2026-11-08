@@ -1,0 +1,4 @@
+bin/
+*.exe
+# written by tests/vuln-attestation/make-payloads.sh, timestamped at test time
+tests/vuln-attestation/*/payload.json

@@ -1,0 +1,15 @@
+# Helm values for the kyverno/kyverno chart (Kyverno 1.19.2). Not applied to a real cluster yet.
+#   helm install kyverno kyverno/kyverno -n kyverno --create-namespace -f deploy/kyverno-values.yaml
+#   kubectl create namespace policy-exceptions
+#   kubectl apply -f policies/ -f policies/exceptions/
+features:
+  policyExceptions:
+    enabled: true
+    # Kyverno only honours PolicyExceptions in this namespace. Give "create" on
+    # policyexceptions there to platform admins only; then nobody else can write an exception.
+    namespace: policy-exceptions
+
+admissionController:
+  # The policies use failurePolicy: Fail, so if no Kyverno pod answers, no pod in a matched
+  # namespace can be created. Three replicas keep admission working through a node loss.
+  replicas: 3

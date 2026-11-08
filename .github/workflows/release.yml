@@ -1,0 +1,223 @@
+# Build -> SBOM -> scan -> sign -> attest, for every commit on main.
+#
+# The signatures this workflow makes are the only ones the cluster accepts
+# (policies/verify-image.yaml). Fulcio writes the workflow's identity into the signing
+# certificate:
+#   https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main
+# so a run of this file on any other branch, a fork or a pull request makes signatures the
+# cluster rejects. Main only gets commits through reviewed pull requests (branch protection,
+# see README).
+#
+# The jobs are split by what they're allowed to do:
+#   build  can push an image, can't sign  (it runs the Dockerfile, i.e. third-party code)
+#   scan   can read the image, can't push or sign (it runs Syft and Trivy)
+#   sign   can sign and attest, runs only our pinned cosign on a digest that scanned clean
+name: release
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Daily rescan of the image currently on main. verify-image only admits images with a
+    # scan attestation under 7 days old, so this is what keeps the running image deployable;
+    # if a new CRITICAL or fixable HIGH shows up, the rescan fails, no new attestation is
+    # made, and a week later new pods of that image are refused.
+    - cron: "41 3 * * *"
+
+permissions: {} # nothing by default; each job asks for exactly what it needs
+
+concurrency:
+  group: release
+  cancel-in-progress: false # never cancel halfway through signing
+
+env:
+  IMAGE: ghcr.io/esmeabha/supply-chain-guard
+
+jobs:
+  build:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image to GHCR. No id-token: this job can't sign anything.
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The base image is pinned by digest in the Dockerfile. This checks that digest is
+      # really signed by the distroless project, so a look-alike base image fails here.
+      - name: Verify the base image's signature
+        run: |
+          bash hack/get-tools.sh cosign
+          base=$(grep -m1 -oE 'gcr\.io/distroless/[^ ]+@sha256:[0-9a-f]{64}' Dockerfile)
+          bin/cosign verify "$base" \
+            --certificate-oidc-issuer https://accounts.google.com \
+            --certificate-identity keyless@distroless.iam.gserviceaccount.com > /dev/null
+          echo "base image $base is signed by distroless"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          # Tags are for humans and for the daily rescan. Everything after this step, and
+          # every deployment, uses the digest this step outputs.
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:main
+          build-args: VERSION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # BuildKit's own unsigned provenance/SBOM would turn the image into an index; we
+          # attach signed ones in the sign job instead.
+          provenance: false
+          sbom: false
+
+  scan:
+    needs: build
+    # After build on a push; alone on the schedule (build is skipped, so we rescan :main).
+    if: ${{ !cancelled() && (needs.build.result == 'success' || github.event_name == 'schedule') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # pull the image to scan it
+    outputs:
+      digest: ${{ steps.target.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.x"
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Which digest to scan
+        id: target
+        env:
+          BUILT: ${{ needs.build.outputs.digest }}
+        run: |
+          if [ -n "$BUILT" ]; then
+            digest=$BUILT
+          else
+            digest=$(docker buildx imagetools inspect "$IMAGE:main" --format '{{json .Manifest}}' | jq -r .digest)
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "bad digest: $digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "scanning $IMAGE@$digest"
+
+      # An expired accepted risk fails the release, not just CI.
+      - name: Accepted risks are all current
+        run: go run ./tools/ignorecheck security/trivyignore.yaml
+
+      - name: Install syft and trivy (checksum-verified)
+        run: bash hack/get-tools.sh syft trivy
+
+      - name: SBOM (SPDX)
+        env:
+          DIGEST: ${{ steps.target.outputs.digest }}
+        run: bin/syft scan "registry:$IMAGE@$DIGEST" -o spdx-json=sbom.spdx.json
+
+      - name: Scan gate (fails on a CRITICAL or HIGH that has a fix)
+        env:
+          DIGEST: ${{ steps.target.outputs.digest }}
+        run: |
+          bin/trivy image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed \
+            --ignorefile security/trivyignore.yaml --exit-code 1 "$IMAGE@$DIGEST"
+
+      # The record we sign. Same filters as the gate, all severities, in the format
+      # `cosign attest --type vuln` expects. Its timestamp is what verify-image checks.
+      - name: Scan record for the attestation
+        env:
+          DIGEST: ${{ steps.target.outputs.digest }}
+        run: |
+          bin/trivy image --scanners vuln --ignore-unfixed --ignorefile security/trivyignore.yaml \
+            --format cosign-vuln --output vuln.json "$IMAGE@$DIGEST"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scan-results
+          path: |
+            sbom.spdx.json
+            vuln.json
+          retention-days: 7
+
+  sign:
+    needs: scan
+    if: ${{ !cancelled() && needs.scan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # cosign stores signatures and attestations next to the image in GHCR
+      id-token: write # the GitHub OIDC token that Fulcio exchanges for a signing certificate
+      attestations: write # actions/attest-build-provenance records provenance with GitHub too
+    env:
+      DIGEST: ${{ needs.scan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cosign (checksum-verified)
+        run: bash hack/get-tools.sh cosign
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scan-results
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Keyless: no key to store or leak. cosign gets the job's OIDC token, Fulcio issues a
+      # certificate valid for 10 minutes naming this workflow, cosign signs the digest, and
+      # the signature is logged in Rekor. The certificate expires; the Rekor entry proves the
+      # signature was made while it was valid.
+      - name: Sign the image
+        if: github.event_name != 'schedule'
+        run: bin/cosign sign --yes "$IMAGE@$DIGEST"
+
+      - name: Attest the SBOM
+        if: github.event_name != 'schedule'
+        run: bin/cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$IMAGE@$DIGEST"
+
+      # On the schedule, this is the only step that runs: a fresh scan result for the same image.
+      - name: Attest the vulnerability scan
+        run: bin/cosign attest --yes --type vuln --predicate vuln.json "$IMAGE@$DIGEST"
+
+      # SLSA build provenance: which repo, commit, workflow and runner produced this digest.
+      - name: Attest build provenance (SLSA)
+        if: github.event_name != 'schedule'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.scan.outputs.digest }}
+          push-to-registry: true
+
+      # Check our own work the way the cluster will, before anyone tries to deploy it.
+      - name: Verify the signature and attestations as the cluster would
+        env:
+          ID: https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          bin/cosign verify "$IMAGE@$DIGEST" --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER" > /dev/null
+          for type in spdxjson vuln; do
+            bin/cosign verify-attestation "$IMAGE@$DIGEST" --type "$type" \
+              --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER" > /dev/null
+          done
+          echo "verified $IMAGE@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"

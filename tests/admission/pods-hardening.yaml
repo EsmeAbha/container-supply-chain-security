@@ -1,0 +1,166 @@
+# Fixtures for pod-hardening. Each pod's comment says the expected result; kyverno-test.yaml is the source of truth.
+# PASS: non-root, read-only root fs, no capabilities, no host access
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-hardened
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: privileged container
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        privileged: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: runAsNonRoot not set, so the image's USER decides (often root)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: runs-as-root
+  namespace: shop
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: allowPrivilegeEscalation not set (it defaults to true)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privilege-escalation
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: an attacker could write tools into the image's filesystem
+apiVersion: v1
+kind: Pod
+metadata:
+  name: writable-root-fs
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: drops ALL but adds NET_ADMIN back
+apiVersion: v1
+kind: Pod
+metadata:
+  name: adds-capability
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+          add: [NET_ADMIN]
+---
+# FAIL: hostNetwork
+apiVersion: v1
+kind: Pod
+metadata:
+  name: host-network
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  hostNetwork: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: hostPID (can see and signal every process on the node)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: host-pid
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  hostPID: true
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: hostPath gives the node's filesystem to the container
+apiVersion: v1
+kind: Pod
+metadata:
+  name: host-path
+  namespace: shop
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: root
+      hostPath:
+        path: /
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]

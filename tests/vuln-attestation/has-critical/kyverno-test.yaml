@@ -1,0 +1,12 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: vuln-attestation-has-critical
+policies:
+  - ../policy.yaml
+jsonPayloads:
+  - payload.json # written by ../make-payloads.sh (gitignored)
+results:
+  - policy: vuln-attestation-checks
+    kind: ""
+    result: fail

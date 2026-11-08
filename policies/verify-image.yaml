@@ -1,0 +1,101 @@
+# verify-image
+#
+# WHAT IT STOPS
+#   restrict-image-source checks the image *name*. This policy checks who made the *bytes*.
+#   For every image under ghcr.io/esmeabha/, the pod is admitted only if:
+#   1. The image has a cosign signature whose Fulcio certificate says it was signed by
+#      .github/workflows/release.yml in EsmeAbha/supply-chain-guard, running on refs/heads/main.
+#      This stops: an image pushed with a stolen GHCR token (it has no such signature), an
+#      image built by a fork or a pull request (wrong repo or wrong ref), and an image built
+#      by any other workflow in this repo (wrong file).
+#   2. It has an SPDX SBOM attestation, signed by that same identity.
+#   3. It has a vulnerability-scan attestation, signed by that same identity, that is
+#      less than 7 days old and lists no CRITICAL vulnerabilities. An image nobody has
+#      rescanned for a week stops being admissible.
+#
+# WHAT IT DOESN'T DO
+#   Images outside ghcr.io/esmeabha/* are not matched, so this policy passes them without
+#   checking. restrict-image-source rejects those. The two policies only work together.
+#
+# Verification needs the registry (signatures and attestations are stored next to the
+# image) and the Sigstore public-good instance (Fulcio's root, Rekor's log), so it can't be
+# tested offline. See README, "Limits".
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-image
+spec:
+  validationActions: [Deny]
+  # If Kyverno can't reach the registry or Rekor, reject the pod (fail closed). The cost is
+  # that a Rekor or GHCR outage blocks new pods of our images.
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 15 # signature lookups are network calls; the API server's max is 30
+  validationConfigurations:
+    required: true # every matched image must pass verification
+    verifyDigest: true # verify the digest, never a tag
+    mutateDigest: false # don't silently rewrite tags; restrict-image-source rejects them
+  matchConstraints:
+    # The cluster's own components (CNI, kube-proxy, CoreDNS, Kyverno itself) come from other
+    # registries. Exempting their namespaces here, in the policy, keeps the hole visible.
+    # Only cluster admins can create pods in these namespaces.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kyverno]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchImageReferences:
+    - glob: "ghcr.io/esmeabha/*"
+  attestors:
+    - name: releaseWorkflowOnMain
+      cosign:
+        keyless:
+          identities:
+            # The OIDC issuer that vouched for the signer: GitHub Actions.
+            - issuer: https://token.actions.githubusercontent.com
+              # The certificate's subject is the workflow file and the git ref it ran on.
+              # Anchored with ^ and $: without them, "...release.yml@refs/heads/main-evil"
+              # or a different repo whose URL contains this one would also match.
+              subjectRegExp: '^https://github\.com/EsmeAbha/supply-chain-guard/\.github/workflows/release\.yml@refs/heads/main$'
+        ctlog:
+          # The signature must be recorded in Rekor, the public transparency log, so a
+          # signing nobody expected can be found later.
+          url: https://rekor.sigstore.dev
+  attestations:
+    - name: sbom
+      intoto:
+        type: https://spdx.dev/Document # cosign attest --type spdxjson
+    - name: vulns
+      intoto:
+        type: https://cosign.sigstore.dev/attestation/vuln/v1 # cosign attest --type vuln
+  variables:
+    # The matched images in every container type (images outside the glob are not listed).
+    - name: ours
+      expression: images.containers + images.initContainers + images.ephemeralContainers
+  validations:
+    - expression: >-
+        variables.ours.map(image, verifyImageSignatures(image, [attestors.releaseWorkflowOnMain])).all(n, n > 0)
+      message: image is not signed by EsmeAbha/supply-chain-guard's release workflow on main
+    - expression: >-
+        variables.ours.map(image, verifyAttestationSignatures(image, attestations.sbom, [attestors.releaseWorkflowOnMain])).all(n, n > 0)
+      message: image has no SBOM attestation signed by the release workflow
+    - expression: >-
+        variables.ours.map(image, extractPayload(image, attestations.sbom)).all(p, p.predicate.spdxVersion.startsWith('SPDX-'))
+      message: the SBOM attestation is not an SPDX document
+    - expression: >-
+        variables.ours.map(image, verifyAttestationSignatures(image, attestations.vulns, [attestors.releaseWorkflowOnMain])).all(n, n > 0)
+      message: image has no vulnerability-scan attestation signed by the release workflow
+    # The next two bodies (after "all(p, ") are copied exactly into
+    # tests/vuln-attestation/policy.yaml, where they run offline against sample attestations.
+    # TestVulnChecksMatchTheOfflineCopy fails if the two copies differ.
+    - expression: >-
+        variables.ours.map(image, extractPayload(image, attestations.vulns)).all(p, time.now() - timestamp(p.predicate.metadata.scanFinishedOn) < duration('168h') && timestamp(p.predicate.metadata.scanFinishedOn) - time.now() < duration('5m'))
+      message: the vulnerability scan is older than 7 days (or dated in the future); rescan the image
+    - expression: >-
+        variables.ours.map(image, extractPayload(image, attestations.vulns)).all(p, !p.predicate.scanner.result.?Results.orValue([]).exists(r, r.?Vulnerabilities.orValue([]).exists(v, v.Severity == 'CRITICAL')))
+      message: the vulnerability scan lists a CRITICAL vulnerability

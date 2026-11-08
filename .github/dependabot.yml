@@ -1,0 +1,35 @@
+# Keeps the pins fresh. A SHA pin that never moves is safe from tag tampering but collects
+# known vulnerabilities, so Dependabot opens a PR when a new release appears. It updates the
+# SHA and the "# vX.Y.Z" comment next to it together.
+#
+# cooldown: wait 7 days after a release before proposing it. Most malicious releases
+# (like the March 2026 Trivy tags) are found and pulled within days.
+#
+# Not covered: the tool versions and hashes in hack/get-tools.sh. Those are updated by hand
+# (see README, "Limits").
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  # The golang builder and distroless base images in the Dockerfile (tag + digest).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
