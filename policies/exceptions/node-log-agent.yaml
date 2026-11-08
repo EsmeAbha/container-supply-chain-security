@@ -1,0 +1,37 @@
+# The one exception in this repo, and the template for any other.
+#
+# Rules for exceptions (checked by TestPolicyExceptionsAreNarrow in policies/policies_test.go):
+#   - They live in the policy-exceptions namespace. Kyverno is configured to only read
+#     exceptions from there (deploy/kyverno-values.yaml), and only platform admins can write to it.
+#   - They name an owner, a reason and a ticket in spec.properties.
+#   - They expire (spec.expiresAt, at most 90 days ahead). Kyverno stops applying an expired
+#     exception by itself; the test fails the build once one has expired, so it gets removed.
+#   - They may only reference pod-hardening. Nothing can except a pod from
+#     restrict-image-source or verify-image: running an image we didn't build is never OK.
+#   - They match one workload in one namespace, not a whole cluster.
+#
+# This one: the node log agent tails /var/log on each node, so it needs that one hostPath.
+# Every other hardening rule (non-root, read-only root fs, no capabilities...) still applies.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: node-log-agent-var-log
+  namespace: policy-exceptions
+spec:
+  policyRefs:
+    - kind: ValidatingPolicy
+      name: pod-hardening
+  # Only the log agent's pods in the node-logging namespace.
+  matchConditions:
+    - name: log-agent-in-node-logging
+      expression: >-
+        object.metadata.namespace == 'node-logging' &&
+        object.metadata.?labels['app.kubernetes.io/name'].orValue('') == 'log-agent'
+  # Read by pod-hardening's hostPath rule. Nothing else is waived.
+  allowedValues:
+    - hostPath:/var/log
+  expiresAt: "2027-01-31T00:00:00Z"
+  properties:
+    owner: esme (platform team)
+    reason: the log agent reads node log files from /var/log; there is no API for them
+    ticket: PLAT-142

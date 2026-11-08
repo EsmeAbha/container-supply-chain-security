@@ -1,0 +1,21 @@
+# The vulnerability-attestation checks from policies/verify-image.yaml, runnable offline.
+#
+# In the cluster, verify-image fetches the signed scan attestation from the registry and
+# runs these checks on its payload. Offline there is no registry, so here the same CEL runs
+# in Kyverno's real engine (JSON mode) against sample attestation payloads written by
+# make-payloads.sh. The text after "all(p, " must be identical to verify-image.yaml;
+# TestVulnChecksMatchTheOfflineCopy in policies/policies_test.go fails if it isn't.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: vuln-attestation-checks
+spec:
+  evaluation:
+    mode: JSON # the input is a JSON document, not a Kubernetes object
+  validations:
+    - expression: >-
+        [object].all(p, time.now() - timestamp(p.predicate.metadata.scanFinishedOn) < duration('168h') && timestamp(p.predicate.metadata.scanFinishedOn) - time.now() < duration('5m'))
+      message: the vulnerability scan is older than 7 days (or dated in the future); rescan the image
+    - expression: >-
+        [object].all(p, !p.predicate.scanner.result.?Results.orValue([]).exists(r, r.?Vulnerabilities.orValue([]).exists(v, v.Severity == 'CRITICAL')))
+      message: the vulnerability scan lists a CRITICAL vulnerability

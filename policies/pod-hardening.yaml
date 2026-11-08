@@ -1,0 +1,84 @@
+# pod-hardening
+#
+# WHAT IT STOPS
+#   Even a correctly signed image can have a bug. These rules limit what an attacker gets
+#   if they take over a running container:
+#   - running as root                       (runAsNonRoot must be true)
+#   - privileged containers                 (full access to the node's devices and kernel)
+#   - privilege escalation via setuid files (allowPrivilegeEscalation must be false)
+#   - writing to the image's filesystem     (readOnlyRootFilesystem must be true;
+#                                            an attacker can't drop tools into /usr/bin)
+#   - Linux capabilities                    (drop ALL, add none)
+#   - the node's network, process list and IPC (hostNetwork, hostPID, hostIPC)
+#   - the node's filesystem                 (hostPath volumes)
+#
+# Pod Security Admission "restricted" covers most of this too, and is worth turning on as
+# well. This policy adds readOnlyRootFilesystem and the per-pod exception mechanism below.
+#
+# EXCEPTIONS
+#   The only escape hatch is a PolicyException in the policy-exceptions namespace (see
+#   policies/exceptions/). It can't switch the policy off. It can only list specific hostPath
+#   paths in spec.allowedValues ("hostPath:/var/log"), which the hostPath rule reads through
+#   `exceptions.allowedValues`. Every other rule still applies to the excepted pod.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-hardening
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    # The cluster's own components (CNI, kube-proxy, CoreDNS, Kyverno itself) come from other
+    # registries. Exempting their namespaces here, in the policy, keeps the hole visible.
+    # Only cluster admins can create pods in these namespaces.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kyverno]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    # Pod-level securityContext; containers inherit runAsNonRoot from it.
+    - name: podSC
+      expression: object.spec.?securityContext.orValue({})
+    # Every container's securityContext (an empty map if it has none), with its name.
+    - name: containers
+      expression: >-
+        object.spec.containers.map(c, {'name': c.name, 'sc': c.?securityContext.orValue({})})
+        + object.spec.?initContainers.orValue([]).map(c, {'name': c.name, 'sc': c.?securityContext.orValue({})})
+        + object.spec.?ephemeralContainers.orValue([]).map(c, {'name': c.name, 'sc': c.?securityContext.orValue({})})
+    # hostPath paths that a matching PolicyException allows, e.g. "hostPath:/var/log".
+    - name: allowedHostPaths
+      expression: >-
+        exceptions.allowedValues.filter(v, v.startsWith('hostPath:')).map(v, v.substring(9))
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.sc.?runAsNonRoot.orValue(variables.podSC.?runAsNonRoot.orValue(false)) == true)
+      message: every container must run as non-root (securityContext.runAsNonRoot = true)
+    - expression: >-
+        variables.containers.all(c, c.sc.?privileged.orValue(false) == false)
+      message: privileged containers are not allowed
+    - expression: >-
+        variables.containers.all(c, c.sc.?allowPrivilegeEscalation.orValue(true) == false)
+      message: every container must set securityContext.allowPrivilegeEscalation = false
+    - expression: >-
+        variables.containers.all(c, c.sc.?readOnlyRootFilesystem.orValue(false) == true)
+      message: every container must set securityContext.readOnlyRootFilesystem = true
+    - expression: >-
+        variables.containers.all(c,
+          'ALL' in c.sc.?capabilities.?drop.orValue([]) &&
+          size(c.sc.?capabilities.?add.orValue([])) == 0)
+      message: every container must drop ALL capabilities and add none
+    - expression: >-
+        !object.spec.?hostNetwork.orValue(false) &&
+        !object.spec.?hostPID.orValue(false) &&
+        !object.spec.?hostIPC.orValue(false)
+      message: hostNetwork, hostPID and hostIPC are not allowed
+    - expression: >-
+        object.spec.?volumes.orValue([]).all(v,
+          !has(v.hostPath) || v.hostPath.path in variables.allowedHostPaths)
+      message: hostPath volumes are not allowed (unless a PolicyException lists the exact path)

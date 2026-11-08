@@ -1,0 +1,88 @@
+# Offline admission tests: `kyverno test tests/` runs these with no cluster and no network.
+# Each result says which policy, which fixture pod, and what must happen.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: admission
+policies:
+  - ../../policies/restrict-image-source.yaml
+  - ../../policies/pod-hardening.yaml
+  - ../../policies/verify-image.yaml
+exceptions:
+  - ../../policies/exceptions/node-log-agent.yaml
+resources:
+  - pods-image-source.yaml
+  - pods-hardening.yaml
+  - pods-exception.yaml
+results:
+  # --- restrict-image-source: only ghcr.io/esmeabha/..., only by digest ---
+  - policy: restrict-image-source
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-ours-by-digest]
+    result: pass
+  - policy: restrict-image-source
+    isValidatingPolicy: true
+    kind: Pod
+    resources:
+      - tag-instead-of-digest
+      - kubectl-run-dockerhub
+      - dockerhub-by-digest
+      - lookalike-owner
+      - lookalike-prefix
+      - init-container-from-dockerhub
+      - ephemeral-debug-container
+    result: fail
+  # The one namespace-level hole, kept visible in every policy's namespaceSelector.
+  - policy: restrict-image-source
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [kube-proxy-in-kube-system]
+    result: skip
+
+  # --- pod-hardening ---
+  - policy: pod-hardening
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-hardened]
+    result: pass
+  - policy: pod-hardening
+    isValidatingPolicy: true
+    kind: Pod
+    resources:
+      - privileged
+      - runs-as-root
+      - privilege-escalation
+      - writable-root-fs
+      - adds-capability
+      - host-network
+      - host-pid
+      - host-path
+    result: fail
+
+  # --- the PolicyException: one path, one app, one namespace ---
+  - policy: pod-hardening
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [log-agent-var-log]
+    result: pass
+  - policy: pod-hardening
+    isValidatingPolicy: true
+    kind: Pod
+    resources:
+      - log-agent-root-path
+      - log-agent-privileged
+      - log-agent-wrong-namespace
+      - other-app-in-node-logging
+    result: fail
+
+  # --- verify-image, the part that runs offline ---
+  # Signature and attestation checks need the registry and Rekor, so they can't run here
+  # (see README, "Limits"). What this does show: the policy compiles in Kyverno's real CEL
+  # engine, and an image outside ghcr.io/esmeabha/* is NOT checked by it at all. That pod
+  # passes verify-image and is stopped by restrict-image-source instead (see above).
+  - policy: verify-image
+    isImageValidatingPolicy: true
+    kind: Pod
+    resources: [kubectl-run-dockerhub]
+    result: pass

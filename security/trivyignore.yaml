@@ -1,0 +1,17 @@
+# Accepted vulnerability risks, in Trivy's YAML ignore format (trivy --ignorefile).
+#
+# Every entry needs all four fields, and tools/ignorecheck fails the build otherwise:
+#   id          the CVE / GHSA / Trivy rule ID
+#   owner       who answers for this entry
+#   statement   why it's acceptable for now (not reachable, no fix released, mitigated by ...)
+#   expired_at  YYYY-MM-DD, at most 90 days ahead. After that date the build fails until
+#               someone fixes the vulnerability or re-reviews the entry and extends it.
+#
+# Example (not active):
+#   - id: CVE-2026-12345
+#     owner: esme
+#     statement: only in the XML parser of golang.org/x/net/html, which this service never imports
+#     expired_at: 2027-01-31
+#
+# Nothing is accepted right now.
+vulnerabilities: []

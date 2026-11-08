@@ -1,0 +1,121 @@
+# Fixtures for pod-hardening + the node-log-agent PolicyException. Each pod's comment says the expected result; kyverno-test.yaml is the source of truth.
+# SKIP (excepted): the log agent in node-logging may mount /var/log
+apiVersion: v1
+kind: Pod
+metadata:
+  name: log-agent-var-log
+  namespace: node-logging
+  labels:
+    app.kubernetes.io/name: log-agent
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: varlog
+      hostPath:
+        path: /var/log
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: the exception lists /var/log, not /
+apiVersion: v1
+kind: Pod
+metadata:
+  name: log-agent-root-path
+  namespace: node-logging
+  labels:
+    app.kubernetes.io/name: log-agent
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: root
+      hostPath:
+        path: /
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: the exception only waives the hostPath path, not privileged
+apiVersion: v1
+kind: Pod
+metadata:
+  name: log-agent-privileged
+  namespace: node-logging
+  labels:
+    app.kubernetes.io/name: log-agent
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: varlog
+      hostPath:
+        path: /var/log
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        privileged: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: same pod in another namespace gets no exception
+apiVersion: v1
+kind: Pod
+metadata:
+  name: log-agent-wrong-namespace
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: log-agent
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: varlog
+      hostPath:
+        path: /var/log
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# FAIL: another app in node-logging gets no exception
+apiVersion: v1
+kind: Pod
+metadata:
+  name: other-app-in-node-logging
+  namespace: node-logging
+  labels:
+    app.kubernetes.io/name: something-else
+spec:
+  securityContext:
+    runAsNonRoot: true
+  volumes:
+    - name: varlog
+      hostPath:
+        path: /var/log
+  containers:
+    - name: app
+      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]

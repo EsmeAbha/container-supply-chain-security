@@ -1,0 +1,55 @@
+# restrict-image-source
+#
+# WHAT IT STOPS
+#   - `kubectl run x --image=nginx`, or any image from Docker Hub, quay.io, or any registry but ours.
+#   - Look-alike owners: ghcr.io/esmeabhaa/app or ghcr.io/esmeabha-tools/app. The check is
+#     "starts with ghcr.io/esmeabha/" (with the slash), not "starts with ghcr.io/esmeabha".
+#   - Tags: ghcr.io/esmeabha/app:v1. A tag is a pointer that anyone with push rights can move
+#     to different content after it was reviewed. A digest (@sha256:...) names the exact bytes.
+#
+# It checks every container type: containers, initContainers and ephemeralContainers
+# (`kubectl debug` adds the last kind through the pods/ephemeralcontainers subresource).
+#
+# This policy only checks the *name*. Whether the bytes behind the name were built by our
+# pipeline is checked by verify-image.yaml (signature + attestations).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-image-source
+spec:
+  validationActions: [Deny] # Enforce: reject the request. (Audit would only report it.)
+  failurePolicy: Fail # if the policy can't be evaluated, reject rather than allow
+  matchConstraints:
+    # The cluster's own components (CNI, kube-proxy, CoreDNS, Kyverno itself) come from other
+    # registries. Exempting their namespaces here, in the policy, keeps the hole visible.
+    # Only cluster admins can create pods in these namespaces.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kyverno]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    # Every image the pod would run, as one list of strings.
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image)
+        + object.spec.?initContainers.orValue([]).map(c, c.image)
+        + object.spec.?ephemeralContainers.orValue([]).map(c, c.image)
+    - name: notOurRegistry
+      expression: >-
+        variables.images.filter(i, !i.startsWith('ghcr.io/esmeabha/'))
+    - name: notByDigest
+      expression: >-
+        variables.images.filter(i, !i.matches(r'@sha256:[a-f0-9]{64}$'))
+  validations:
+    - expression: size(variables.notOurRegistry) == 0
+      messageExpression: >-
+        'images must come from ghcr.io/esmeabha/, not allowed: ' + variables.notOurRegistry.join(', ')
+    - expression: size(variables.notByDigest) == 0
+      messageExpression: >-
+        'images must be referenced by digest (@sha256:...), not by tag: ' + variables.notByDigest.join(', ')
