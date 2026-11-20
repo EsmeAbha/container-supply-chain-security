@@ -16,7 +16,7 @@ spec:
         path: /var/log
   containers:
     - name: app
-      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      image: ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -40,7 +40,7 @@ spec:
         path: /
   containers:
     - name: app
-      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      image: ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -64,7 +64,7 @@ spec:
         path: /var/log
   containers:
     - name: app
-      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      image: ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
       securityContext:
         privileged: true
         allowPrivilegeEscalation: false
@@ -89,7 +89,7 @@ spec:
         path: /var/log
   containers:
     - name: app
-      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      image: ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -113,7 +113,7 @@ spec:
         path: /var/log
   containers:
     - name: app
-      image: ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
+      image: ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true

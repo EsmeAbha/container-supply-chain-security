@@ -1,4 +1,4 @@
-# supply-chain-guard
+# container-supply-chain-security
 
 **Only images we built, from this repo, from a reviewed commit, with no critical CVEs, should be able to run in the cluster.** Most clusters assume this without checking it. Anyone with a registry push token, a `kubectl run` permission or a moved Git tag can get other code running. This repo enforces the rule with machines at both ends. The CI pipeline signs what it builds and records what it scanned. Kyverno admission policies refuse any pod whose image can't prove both.
 
@@ -26,7 +26,7 @@ The pieces are a tiny Go service, a GitHub Actions pipeline (Buildx → Syft SBO
  │   cosign verify ... as the cluster will                                                │
  └──────────────────────────────────────────────────────────────────────┬─────────────────┘
                                                                         ▼
-                ghcr.io/esmeabha/supply-chain-guard@sha256:…  + signature + 3 attestations
+                ghcr.io/esmeabha/container-supply-chain-security@sha256:…  + signature + 3 attestations
                                                                         │
  kubectl apply / Deployment ─► API server ─► Kyverno admission webhook  │
    restrict-image-source   name is ghcr.io/esmeabha/… and @sha256:…?    │
@@ -119,7 +119,7 @@ PASS  distroless, right subject, wrong issuer -> reject
 | Threat | What happens | Stopped by |
 |---|---|---|
 | Someone runs `kubectl run x --image=nginx` (or any image from anywhere) | Denied: not `ghcr.io/esmeabha/`, not by digest | restrict-image-source |
-| **A GHCR push token is stolen** and a backdoored image is pushed as `ghcr.io/esmeabha/supply-chain-guard` | The image exists but has no signature from `release.yml@refs/heads/main`. A registry token can't produce one: signing needs a GitHub OIDC token from a workflow run on main | verify-image |
+| **A GHCR push token is stolen** and a backdoored image is pushed as `ghcr.io/esmeabha/container-supply-chain-security` | The image exists but has no signature from `release.yml@refs/heads/main`. A registry token can't produce one: signing needs a GitHub OIDC token from a workflow run on main | verify-image |
 | The tag `:v1` or `:main` is moved to other content after review | Deployments use digests; the tag is never trusted | restrict-image-source (digest), verify-image (`verifyDigest`) |
 | A look-alike owner: `ghcr.io/esmeabhaa/…`, `ghcr.io/esmeabha-tools/…` | Prefix check includes the slash | restrict-image-source; the "trailing slash" can-fail case |
 | A typosquatted or swapped **base image** | The Dockerfile pins distroless by digest, and the build job checks that digest is signed by `keyless@distroless.iam.gserviceaccount.com` before building | release.yml `build` |
@@ -139,9 +139,9 @@ PASS  distroless, right subject, wrong issuer -> reject
 
 **Two image policies, deliberately overlapping.** An `ImageValidatingPolicy` only checks images that match its glob, so on its own it waves through every image from anywhere else. `restrict-image-source` closes that gap, and a test keeps the glob and the prefix identical.
 
-**Keyless signing.** There is no private key to store, rotate or leak. The signer's identity *is* the workflow: Fulcio puts `https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main` into a 10-minute certificate, and Rekor records the signature publicly. The policy pins the issuer exactly and the subject with an anchored regex. Without `^…$`, Go's `regexp` finds substrings, so `…@refs/heads/main-evil` would match. That is why `TestSignerIdentity` exists.
+**Keyless signing.** There is no private key to store, rotate or leak. The signer's identity *is* the workflow: Fulcio puts `https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main` into a 10-minute certificate, and Rekor records the signature publicly. The policy pins the issuer exactly and the subject with an anchored regex. Without `^…$`, Go's `regexp` finds substrings, so `…@refs/heads/main-evil` would match. That is why `TestSignerIdentity` exists.
 
-**SLSA provenance via `actions/attest-build-provenance`, not `slsa-github-generator`.** The generator's container workflow is a reusable workflow that must be referenced by a version tag, not a commit SHA, because it checks its own ref. That would need an exception to the "every action SHA-pinned" rule. `attest-build-provenance` is one SHA-pinned step and uses the same Sigstore keyless flow. It pushes the provenance next to the image and to GitHub's attestation store (`gh attestation verify oci://ghcr.io/esmeabha/supply-chain-guard@sha256:… --owner EsmeAbha`). The trade-off: generated in the same workflow as the build, this is SLSA Build L2, not L3. L3 needs the build isolated in a reusable workflow the calling workflow can't influence.
+**SLSA provenance via `actions/attest-build-provenance`, not `slsa-github-generator`.** The generator's container workflow is a reusable workflow that must be referenced by a version tag, not a commit SHA, because it checks its own ref. That would need an exception to the "every action SHA-pinned" rule. `attest-build-provenance` is one SHA-pinned step and uses the same Sigstore keyless flow. It pushes the provenance next to the image and to GitHub's attestation store (`gh attestation verify oci://ghcr.io/esmeabha/container-supply-chain-security@sha256:… --owner EsmeAbha`). The trade-off: generated in the same workflow as the build, this is SLSA Build L2, not L3. L3 needs the build isolated in a reusable workflow the calling workflow can't influence.
 
 **The scan record is signed, and the policy checks its age.** A scan result is only true on the day it was made. The admission check is "scanned clean by our pipeline within the last 7 days", so an image that stops being rescanned stops being deployable. A scan dated in the future is also rejected. Otherwise a forged date of 2099 would stay "fresh" forever.
 

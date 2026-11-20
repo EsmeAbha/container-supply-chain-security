@@ -1,4 +1,4 @@
-module github.com/EsmeAbha/supply-chain-guard
+module github.com/EsmeAbha/container-supply-chain-security
 
 go 1.25.4
 
