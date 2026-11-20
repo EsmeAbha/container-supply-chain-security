@@ -3,7 +3,7 @@
 # The signatures this workflow makes are the only ones the cluster accepts
 # (policies/verify-image.yaml). Fulcio writes the workflow's identity into the signing
 # certificate:
-#   https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main
+#   https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main
 # so a run of this file on any other branch, a fork or a pull request makes signatures the
 # cluster rejects. Main only gets commits through reviewed pull requests (branch protection,
 # see README).
@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: false # never cancel halfway through signing
 
 env:
-  IMAGE: ghcr.io/esmeabha/supply-chain-guard
+  IMAGE: ghcr.io/esmeabha/container-supply-chain-security
 
 jobs:
   build:
@@ -212,7 +212,7 @@ jobs:
       # Check our own work the way the cluster will, before anyone tries to deploy it.
       - name: Verify the signature and attestations as the cluster would
         env:
-          ID: https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main
+          ID: https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main
           ISSUER: https://token.actions.githubusercontent.com
         run: |
           bin/cosign verify "$IMAGE@$DIGEST" --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER" > /dev/null

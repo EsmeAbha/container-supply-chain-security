@@ -20,7 +20,7 @@ write() {
 {
   "_type": "https://in-toto.io/Statement/v0.1",
   "predicateType": "https://cosign.sigstore.dev/attestation/vuln/v1",
-  "subject": [{"name": "ghcr.io/esmeabha/supply-chain-guard",
+  "subject": [{"name": "ghcr.io/esmeabha/container-supply-chain-security",
                "digest": {"sha256": "4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f"}}],
   "predicate": {
     "invocation": {"parameters": null, "uri": "", "event_id": "", "builder.id": ""},
@@ -30,10 +30,10 @@ write() {
       "db": {"uri": "", "version": ""},
       "result": {
         "SchemaVersion": 2,
-        "ArtifactName": "ghcr.io/esmeabha/supply-chain-guard@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f",
+        "ArtifactName": "ghcr.io/esmeabha/container-supply-chain-security@sha256:4f0e8b6c2a9d1e7f3b5c8a0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f",
         "ArtifactType": "container_image",
         "Results": [
-          {"Target": "ghcr.io/esmeabha/supply-chain-guard (debian 13.1)", "Class": "os-pkgs", "Type": "debian"},
+          {"Target": "ghcr.io/esmeabha/container-supply-chain-security (debian 13.1)", "Class": "os-pkgs", "Type": "debian"},
           {"Target": "hello", "Class": "lang-pkgs", "Type": "gobinary", "Vulnerabilities": $3}
         ]
       }

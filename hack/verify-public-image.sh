@@ -16,7 +16,7 @@ export MSYS2_ARG_CONV_EXCL='*' # Git Bash: keep regex backslashes as they are
 COSIGN=bin/cosign
 # Pinned by digest: the same bytes our Dockerfile uses as its base image.
 IMAGE=gcr.io/distroless/static-debian13@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
-OUR_SUBJECT='^https://github\.com/EsmeAbha/supply-chain-guard/\.github/workflows/release\.yml@refs/heads/main$'
+OUR_SUBJECT='^https://github\.com/EsmeAbha/container-supply-chain-security/\.github/workflows/release\.yml@refs/heads/main$'
 failed=0
 
 # expect <ok|reject> <description> <cosign verify flags...>

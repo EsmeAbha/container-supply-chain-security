@@ -152,23 +152,23 @@ func TestSignerIdentity(t *testing.T) {
 	re := regexp.MustCompile(pattern)
 
 	// The certificate subject GitHub's OIDC token produces for a run of release.yml on main.
-	good := "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main"
+	good := "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main"
 	if !re.MatchString(good) {
 		t.Errorf("subjectRegExp doesn't match our own release workflow on main: %s", good)
 	}
 	bad := map[string]string{
 		"another repo's workflow":             "https://github.com/someone/supply-chain-guard/.github/workflows/release.yml@refs/heads/main",
-		"a fork":                              "https://github.com/wshuv-o/supply-chain-guard/.github/workflows/release.yml@refs/heads/main",
+		"a fork":                              "https://github.com/wshuv-o/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main",
 		"a repo whose name extends ours":      "https://github.com/EsmeAbha/supply-chain-guard-fork/.github/workflows/release.yml@refs/heads/main",
-		"another workflow in our repo":        "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/ci.yml@refs/heads/main",
-		"a pull request ref":                  "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/pull/7/merge",
-		"a feature branch":                    "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/feature",
-		"a branch named main-something":       "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main-evil",
-		"a tag":                               "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/tags/v1.0.0",
-		"an unescaped dot":                    "https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/releaseXyml@refs/heads/main",
-		"our subject inside another":          "https://evil.example/?u=https://github.com/EsmeAbha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main",
+		"another workflow in our repo":        "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/ci.yml@refs/heads/main",
+		"a pull request ref":                  "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/pull/7/merge",
+		"a feature branch":                    "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/feature",
+		"a branch named main-something":       "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main-evil",
+		"a tag":                               "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/tags/v1.0.0",
+		"an unescaped dot":                    "https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/releaseXyml@refs/heads/main",
+		"our subject inside another":          "https://evil.example/?u=https://github.com/EsmeAbha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main",
 		"a reusable workflow in another repo": "https://github.com/someone/tools/.github/workflows/release.yml@refs/heads/main",
-		"a lower-case owner":                  "https://github.com/esmeabha/supply-chain-guard/.github/workflows/release.yml@refs/heads/main",
+		"a lower-case owner":                  "https://github.com/esmeabha/container-supply-chain-security/.github/workflows/release.yml@refs/heads/main",
 	}
 	for why, subject := range bad {
 		if re.MatchString(subject) {
