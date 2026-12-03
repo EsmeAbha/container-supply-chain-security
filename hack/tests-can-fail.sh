@@ -6,7 +6,7 @@
 # check the edit really changed the file, run the suite, and require it to FAIL. The script
 # fails if any weakened copy still passes, or if the unmodified suite doesn't pass first.
 #
-#   hack/tests-can-fail.sh          (needs bin/kyverno and Go; runs offline)
+#   hack/tests-can-fail.sh          (needs bin/kyverno and Go; fetches Go modules, then runs offline)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 KYVERNO=${KYVERNO:-bin/kyverno}
@@ -14,7 +14,11 @@ ROOT=$PWD
 problems=0
 PY=python3
 "$PY" -c '' 2>/dev/null || PY=python # Windows often only has "python"
-# Point any network access at a closed port: these suites must not depend on the network.
+# Fetch the Go test's module dependencies first (a no-op when the module cache is warm, as on
+# a dev machine; on a fresh CI runner it is not). This is build setup, not part of the suites.
+go mod download || { echo "SETUP ERROR: go mod download failed"; exit 1; }
+# Then point any network access at a closed port: the suites themselves must not depend on
+# the network.
 export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9
 
 fresh_copy() {
